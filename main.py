@@ -29,6 +29,7 @@ HEADERS = {  # look like a browser, some sites stall unknown clients
 }
 SESSION = requests.Session()  # reuse connections
 DELETED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deleted.json")
+ADDED_FILE = os.path.join(os.path.dirname(DELETED_FILE), "added.json")
 VN_TIME = timezone(timedelta(hours=7))
 
 # The website is in Vietnamese, so the patterns below must stay in Vietnamese.
@@ -161,6 +162,20 @@ def save_deleted(data):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
+def load_added():
+    """Return [{title, link, end}], end is "YYYY-MM-DD" or null."""
+    try:
+        with open(ADDED_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return []
+
+
+def save_added(data):
+    with open(ADDED_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -168,8 +183,9 @@ class App:
         root.geometry("860x560")
         try:
             self.deleted = load_deleted()
+            self.added = load_added()
         except (OSError, ValueError) as e:
-            messagebox.showerror("Error", f"Cannot read {DELETED_FILE}:\n{e}")
+            messagebox.showerror("Error", f"Cannot read saved data:\n{e}")
             raise SystemExit(1)
         self.events = ([], [])
         self.messages = queue.Queue()
@@ -179,6 +195,7 @@ class App:
         self.rescan_button = ttk.Button(toolbar, text="Rescan", command=self.start_scan)
         self.rescan_button.pack(side="left")
         ttk.Button(toolbar, text="Deleted list", command=self.show_deleted).pack(side="left", padx=6)
+        ttk.Button(toolbar, text="Add event", command=self.show_add).pack(side="left")
         self.status = ttk.Label(toolbar)
         self.status.pack(side="left", padx=6)
 
@@ -228,9 +245,19 @@ class App:
     def render(self):
         for child in self.frame.winfo_children():
             child.destroy()
-        ongoing, unknown = self.events
-        self.section("ONGOING", ongoing)
-        self.section("UNKNOWN DATES", [(None, title, link) for title, link in unknown])
+        ongoing = list(self.events[0])
+        unknown = [(None, title, link) for title, link in self.events[1]]
+        found = {link_key(e[2]) for e in ongoing + unknown}
+        for item in self.added:  # manual events, skip ones the scan already has
+            if link_key(item["link"]) in found:
+                continue
+            end = date.fromisoformat(item["end"]) if item["end"] else None
+            if end is None:
+                unknown.append((None, item["title"], item["link"]))
+            elif end >= today_in_vietnam():
+                ongoing.append((end, item["title"], item["link"]))
+        self.section("ONGOING", sorted(ongoing))
+        self.section("UNKNOWN DATES", unknown)
 
     def section(self, heading, events):
         ttk.Label(self.frame, text=heading, font=("Segoe UI", 12, "bold")).pack(anchor="w", pady=(6, 4))
@@ -260,6 +287,53 @@ class App:
         self.deleted[link_key(link)] = [title, link]
         save_deleted(self.deleted)
         self.render()
+
+    def add_event(self, title, link, end_text):
+        """Save a manual event. Return an error message, or None if added."""
+        title, link, end_text = title.strip(), link.strip(), end_text.strip()
+        if not title or not link.startswith(("http://", "https://")):
+            return "Enter a title and a link starting with http:// or https://"
+        end = None
+        if end_text:
+            try:
+                end = datetime.strptime(end_text, "%d/%m/%Y").date()
+            except ValueError:
+                return "End date must look like 31/12/2026"
+            if end < today_in_vietnam():
+                return "That event has already ended"
+        key = link_key(link)
+        shown = [e[2] for e in self.events[0]] + [e[1] for e in self.events[1]]
+        shown += [item["link"] for item in self.added]
+        if key in self.deleted:  # adding a deleted link brings it back
+            del self.deleted[key]
+            save_deleted(self.deleted)
+        elif key in map(link_key, shown):
+            return "This link is already in the list"
+        if key not in [link_key(item["link"]) for item in self.added]:
+            self.added.append({"title": title, "link": link,
+                               "end": end.isoformat() if end else None})
+            save_added(self.added)
+        self.render()
+        return None
+
+    def show_add(self):
+        window = tk.Toplevel(self.root)
+        window.title("Add event")
+        entries = []
+        for row, label in enumerate(("Title", "Link", "End date (dd/mm/yyyy, optional)")):
+            ttk.Label(window, text=label).grid(row=row, column=0, sticky="w", padx=8, pady=4)
+            entry = ttk.Entry(window, width=50)
+            entry.grid(row=row, column=1, padx=8, pady=4)
+            entries.append(entry)
+
+        def submit():
+            error = self.add_event(*(entry.get() for entry in entries))
+            if error:
+                messagebox.showwarning("Cannot add", error, parent=window)
+            else:
+                window.destroy()
+
+        ttk.Button(window, text="Add", command=submit).grid(row=3, column=1, sticky="e", padx=8, pady=8)
 
     def show_deleted(self):
         window = tk.Toplevel(self.root)
