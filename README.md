@@ -40,8 +40,8 @@ The app interface is in English; event titles stay in Vietnamese.
 |---|---|
 | Click a link | Opens the event page in your browser |
 | **X** | Hides the event and saves it to `deleted.json` |
-| **Danh sách đã xóa** (Deleted list) | View and restore hidden events |
-| **Quét lại** (Rescan) | Fetches the latest data |
+| **Deleted list** | View and restore hidden events |
+| **Rescan** | Fetches the latest data |
 
 ## Configuration
 
@@ -49,7 +49,7 @@ In `main.py`, change `SO_TRANG` to set how many news pages are scanned (default:
 
 ## Limitations
 
-- Dates are parsed from article text, so they may be wrong or missing. Events with unreadable dates appear under **Chưa rõ thời gian** (Unknown dates).
+- Dates are parsed from article text, so they may be wrong or missing. Events with unreadable dates appear under **Unknown dates**.
 - The app may stop working if the website layout changes.
 - It does not log in or claim rewards for you.
 
