@@ -45,7 +45,7 @@ The app interface is in English; event titles stay in Vietnamese.
 
 ## Configuration
 
-In `main.py`, change `SO_TRANG` to set how many news pages are scanned (default: 3).
+In `main.py`, change `PAGE_COUNT` to set how many news pages are scanned (default: 3).
 
 ## Limitations
 
